@@ -127,9 +127,7 @@ window.addEventListener("DOMContentLoaded", function() {
 
 
 def _app_link(app):
-    if app["external"]:
-        return f"/-/apps/{app['id']}/launch"
-    return app["path"]
+    return f"/-/apps/{app['id']}"
 
 
 async def _visible_database_names(datasette, actor):
@@ -783,24 +781,6 @@ async def debug_query(datasette, request):
     if app is None:
         raise NotFound("App not found")
     return await _run_query_body(datasette, request, app, request.actor)
-
-
-async def launch_app(datasette, request):
-    actor = request.actor
-    app_id = request.url_vars["id"]
-    registry = Registry(datasette)
-    app = await registry.get_app(app_id)
-    if app is None:
-        raise NotFound("App not found")
-    await _ensure_app_permission(datasette, actor, "view-app", app_id)
-    if not app["external"]:
-        path = app["path"]
-        if request.args.get("full") == "1":
-            path = f"{path}?full=1"
-        return Response.redirect(path)
-    if actor:
-        await registry.record_access(_actor_id(actor), app_id)
-    return Response.redirect(app["path"])
 
 
 async def top_homepage_html(datasette, request):
