@@ -107,7 +107,6 @@ async def test_registry_create_stored_app_and_save_versions():
 
     assert len(app["id"]) == 26
     assert app["id"] == app["id"].lower()
-    assert app["path"] == f"/-/apps/{app['id']}"
     assert app["current_version"] == 1
     assert app["actor_id"] == "alice"
     assert app["is_private"] == 1
@@ -829,6 +828,32 @@ async def _table_columns(db, table):
     return [row["name"] for row in (await db.execute(f"PRAGMA table_info({table})"))]
 
 
+async def _assert_current_apps_schema(db):
+    assert await _table_columns(db, "apps") == [
+        "id",
+        "name",
+        "description",
+        "actor_id",
+        "is_private",
+        "stored_queries",
+        "current_version",
+        "deleted_at",
+        "deleted_actor_id",
+        "created_at",
+        "updated_at",
+    ]
+    assert await _table_columns(db, "apps_fts") == ["name", "description"]
+    index_names = [
+        row["name"]
+        for row in await db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'apps'"
+        )
+    ]
+    assert "idx_apps_external_updated" not in index_names
+    assert "idx_apps_source" not in index_names
+    assert "idx_apps_updated" in index_names
+
+
 async def _app_ids_in(db, table):
     return sorted(
         {row["app_id"] for row in await db.execute(f"SELECT app_id FROM {table}")}
@@ -836,7 +861,7 @@ async def _app_ids_in(db, table):
 
 
 @pytest.mark.asyncio
-async def test_ensure_tables_removes_external_apps_and_their_column():
+async def test_ensure_tables_removes_external_apps_and_obsolete_columns():
     datasette = Datasette(memory=True)
     db = datasette.get_internal_database()
 
@@ -877,15 +902,7 @@ async def test_ensure_tables_removes_external_apps_and_their_column():
     registry = Registry(datasette)
     await registry.ensure_tables()
 
-    assert "external" not in await _table_columns(db, "apps")
-    index_names = [
-        row["name"]
-        for row in await db.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'apps'"
-        )
-    ]
-    assert "idx_apps_external_updated" not in index_names
-    assert "idx_apps_updated" in index_names
+    await _assert_current_apps_schema(db)
     assert [row["id"] for row in await db.execute("SELECT id FROM apps")] == [
         "stored-app"
     ]
@@ -932,3 +949,90 @@ async def test_ensure_tables_removes_external_apps_and_their_column():
     await db.execute_write("INSERT INTO apps_fts(apps_fts) VALUES ('integrity-check')")
     assert (await db.execute("PRAGMA foreign_key_check")).rows == []
     assert (await db.execute("PRAGMA integrity_check")).rows[0][0] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_ensure_tables_removes_path_source_and_metadata_columns():
+    # A database already migrated by a version that dropped external but
+    # still had the path, source and metadata columns
+    datasette = Datasette(memory=True)
+    db = datasette.get_internal_database()
+
+    def setup_old_schema(conn):
+        conn.executescript("""
+            CREATE TABLE apps (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                path TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT '',
+                metadata TEXT NOT NULL DEFAULT '{}',
+                actor_id TEXT,
+                is_private INTEGER NOT NULL DEFAULT 1,
+                stored_queries TEXT NOT NULL DEFAULT '[]',
+                current_version INTEGER,
+                deleted_at TEXT,
+                deleted_actor_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK (is_private IN (0, 1))
+            );
+            CREATE INDEX idx_apps_updated ON apps(updated_at DESC, id);
+            CREATE INDEX idx_apps_source ON apps(source);
+            CREATE VIRTUAL TABLE apps_fts
+            USING fts5(name, description, source, content='apps', content_rowid='rowid');
+            CREATE TRIGGER apps_ai AFTER INSERT ON apps BEGIN
+                INSERT INTO apps_fts(rowid, name, description, source)
+                VALUES (new.rowid, new.name, new.description, new.source);
+            END;
+            CREATE TRIGGER apps_ad AFTER DELETE ON apps BEGIN
+                INSERT INTO apps_fts(apps_fts, rowid, name, description, source)
+                VALUES ('delete', old.rowid, old.name, old.description, old.source);
+            END;
+            CREATE TRIGGER apps_au AFTER UPDATE ON apps BEGIN
+                INSERT INTO apps_fts(apps_fts, rowid, name, description, source)
+                VALUES ('delete', old.rowid, old.name, old.description, old.source);
+                INSERT INTO apps_fts(rowid, name, description, source)
+                VALUES (new.rowid, new.name, new.description, new.source);
+            END;
+            INSERT INTO apps (
+                id, name, description, path, source, metadata, actor_id,
+                is_private, current_version, deleted_at, deleted_actor_id,
+                created_at, updated_at
+            )
+            VALUES
+                ('stored-app', 'Weather dashboard', 'Forecasts', '/-/apps/stored-app',
+                 'datasette-apps', '{}', 'alice', 0, 1, NULL, NULL,
+                 '2026-01-02', '2026-01-03'),
+                ('deleted-app', 'Old weather', '', '/-/apps/deleted-app',
+                 'datasette-apps', '{}', 'bob', 1, 1, '2026-01-04', 'bob',
+                 '2026-01-01', '2026-01-04');
+            """)
+
+    await db.execute_write_fn(setup_old_schema)
+    registry = Registry(datasette)
+    await registry.ensure_tables()
+
+    await _assert_current_apps_schema(db)
+    app = await registry.get_app("stored-app")
+    assert {key: app[key] for key in ("name", "actor_id", "is_private")} == {
+        "name": "Weather dashboard",
+        "actor_id": "alice",
+        "is_private": 0,
+    }
+    assert app["updated_at"] == "2026-01-03"
+    deleted = await registry.get_app("deleted-app", include_deleted=True)
+    assert deleted["deleted_at"] == "2026-01-04"
+    assert deleted["deleted_actor_id"] == "bob"
+    assert [app["id"] for app in await registry.list_apps(q="weather")] == [
+        "stored-app"
+    ]
+    # Rows that matched only on the old source column no longer match
+    assert await registry.list_apps(q="datasette") == []
+
+    await registry.ensure_tables()
+    await _assert_current_apps_schema(db)
+    await db.execute_write("INSERT INTO apps_fts(apps_fts) VALUES ('integrity-check')")
+    assert [app["id"] for app in await registry.list_apps(q="forecasts")] == [
+        "stored-app"
+    ]

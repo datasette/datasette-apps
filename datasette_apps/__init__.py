@@ -73,7 +73,7 @@ def jump_items_sql(datasette, actor, request):
                     'path', '/-/apps/' || apps.id
                 ) AS url,
                 'app' || apps.name || ' ' || apps.description || ' ' ||
-                    apps.id || ' ' || apps.source AS search_text,
+                    apps.id AS search_text,
                 NULL AS display_name
             FROM apps
             JOIN allowed_apps
