@@ -87,13 +87,6 @@ async def test_app_list_agent_tool_only_returns_editable_stored_apps():
         html="<h1>Deleted</h1>",
     )
     await registry.delete_stored_app(deleted["id"], actor_id="alice")
-    await registry.add_app(
-        id="plugin:external",
-        name="External app",
-        description="Registered by another plugin",
-        path="/-/external",
-        source="plugin",
-    )
     await datasette.invoke_startup()
 
     tools = _tools_by_name()
@@ -120,7 +113,6 @@ async def test_app_list_agent_tool_only_returns_editable_stored_apps():
     assert by_id[shared["id"]]["owned_by_current_actor"] is False
     assert private["id"] not in by_id
     assert deleted["id"] not in by_id
-    assert "plugin:external" not in by_id
     assert result["query"] is None
     assert result["returned_count"] == 2
     assert result["has_more"] is False

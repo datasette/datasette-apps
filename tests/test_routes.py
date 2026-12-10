@@ -17,12 +17,12 @@ async def test_apps_index_lists_apps_with_view_app_permission():
             }
         },
     )
-    await Registry(datasette).add_app(
-        id="plugin:one",
+    app = await Registry(datasette).create_stored_app(
+        actor_id="bob",
         name="Plugin One",
-        description="A plugin app",
-        path="/-/plugin-one",
-        source="plugin",
+        description="A shared app",
+        html="<h1>One</h1>",
+        is_private=False,
     )
 
     anonymous = await datasette.client.get("/-/apps")
@@ -32,7 +32,7 @@ async def test_apps_index_lists_apps_with_view_app_permission():
     response = await datasette.client.get("/-/apps", actor={"id": "alice"})
     assert response.status_code == 200
     assert "Plugin One" in response.text
-    assert "/-/apps/plugin:one/launch" in response.text
+    assert f'href="/-/apps/{app['id']}"' in response.text
     assert 'class="datasette-apps-create-button" href="/-/apps/create"' in response.text
 
 
@@ -267,29 +267,6 @@ async def test_delete_stored_app_hides_routes_but_keeps_revisions():
         [app["id"]],
     )
     assert [row["version"] for row in rows.rows] == [1, 2]
-
-
-@pytest.mark.asyncio
-async def test_external_apps_cannot_be_soft_deleted_by_route():
-    datasette = Datasette(
-        memory=True,
-        config={"permissions": {"view-app": {"id": "*"}}},
-    )
-    registry = Registry(datasette)
-    await registry.add_app(
-        id="plugin:one",
-        name="Plugin One",
-        description="A plugin app",
-        path="/-/plugin-one",
-        source="plugin",
-    )
-
-    delete = await datasette.client.get(
-        "/-/apps/plugin:one/delete", actor={"id": "alice"}
-    )
-
-    assert delete.status_code == 404
-    assert (await registry.get_app("plugin:one")) is not None
 
 
 @pytest.mark.asyncio
