@@ -14,7 +14,6 @@ from .views import (
     debug_query,
     delete_app,
     edit_app,
-    launch_app,
     pin_app,
     recent_stored_queries,
     top_homepage_html,
@@ -39,7 +38,6 @@ def register_routes():
         (r"^/-/apps/(?P<id>[^/]+)/delete$", delete_app),
         (r"^/-/apps/(?P<id>[^/]+)/pin$", pin_app),
         (r"^/-/apps/(?P<id>[^/]+)/unpin$", unpin_app),
-        (r"^/-/apps/(?P<id>[^/]+)/launch$", launch_app),
         (r"^/-/apps/(?P<id>[^/]+)/query$", app_query),
         (r"^/-/apps/(?P<id>[^/]+)$", view_app),
     ]
@@ -72,11 +70,7 @@ def jump_items_sql(datasette, actor, request):
                 apps.description AS description,
                 json_object(
                     'method', 'path',
-                    'path', CASE
-                        WHEN apps.external = 1
-                        THEN '/-/apps/' || apps.id || '/launch'
-                        ELSE apps.path
-                    END
+                    'path', '/-/apps/' || apps.id
                 ) AS url,
                 'app' || apps.name || ' ' || apps.description || ' ' ||
                     apps.id || ' ' || apps.source AS search_text,

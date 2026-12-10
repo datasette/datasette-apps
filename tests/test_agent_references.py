@@ -118,10 +118,16 @@ async def test_context_is_none_for_forged_references(reference_type):
     assert await context("does-not-exist") is None
 
 
-def test_url_uses_launch_route_and_escapes_id(reference_type):
+def test_url_opens_app_full_screen_and_escapes_id(reference_type):
     datasette = Datasette(memory=True)
-    ref = FakeReference(type="app", id="plugin:a/b", name="x")
-    assert reference_type.url(datasette, ref) == "/-/apps/plugin:a%2Fb/launch?full=1"
+    ref = FakeReference(type="app", id="a/b", name="x")
+    assert reference_type.url(datasette, ref) == "/-/apps/a%2Fb?full=1"
+
+
+def test_url_respects_base_url(reference_type):
+    datasette = Datasette(memory=True, settings={"base_url": "/prefix/"})
+    ref = FakeReference(type="app", id="abc", name="x")
+    assert reference_type.url(datasette, ref) == "/prefix/-/apps/abc?full=1"
 
 
 @pytest.mark.asyncio
@@ -147,7 +153,7 @@ async def test_registered_with_datasette_agent():
             "name": "Sales dashboard",
             "description": "Mine",
             "label": "app",
-            "url": f"/-/apps/{app_id}/launch?full=1",
+            "url": f"/-/apps/{app_id}?full=1",
         }
     ]
     types = await get_reference_types(datasette)
