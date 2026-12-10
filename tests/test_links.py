@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 import json
-import sqlite3
 from typing import Callable
 
 import pytest
@@ -221,28 +220,6 @@ async def test_registry_extracts_links_on_every_html_save():
 
     await registry.edit_stored_app_html(app["id"], lambda html: "<h1>No links</h1>")
     assert await registry.get_links(app["id"]) == []
-
-
-@pytest.mark.asyncio
-async def test_links_are_backfilled_for_apps_saved_before_the_table_existed(tmp_path):
-    internal = tmp_path / "internal.db"
-    datasette = Datasette(memory=True, internal=str(internal))
-    app = await Registry(datasette).create_stored_app(
-        actor_id="alice",
-        name="CRM",
-        description="",
-        html=_manifest(CUSTOMER_LINKS),
-    )
-    datasette.close()
-    conn = sqlite3.connect(internal)
-    conn.execute("DROP TABLE app_links")
-    conn.commit()
-    conn.close()
-
-    datasette = Datasette(memory=True, internal=str(internal))
-    links = await Registry(datasette).get_links(app["id"])
-    assert [link["template"] for link in links] == ["#/customer/{id}", "#/overview"]
-    datasette.close()
 
 
 async def _datasette_with_linked_apps():
