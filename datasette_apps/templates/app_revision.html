@@ -23,7 +23,7 @@
   <h1>v{{ version.version }} of {{ app.name }}</h1>
   <div class="datasette-app-actions">
     <a class="datasette-app-button" href="{{ urls.path('/-/apps/' ~ app.id ~ '/edit') }}">Edit app</a>
-    <a class="datasette-app-button" href="{{ urls.path(app.path) }}">View app</a>
+    <a class="datasette-app-button" href="{{ urls.path('/-/apps/' ~ app.id) }}">View app</a>
   </div>
 </div>
 

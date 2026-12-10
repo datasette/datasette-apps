@@ -27,7 +27,7 @@ from .permissions import AppResource, AppsResource
 from .prompt import build_llm_prompt_data, stored_query_options
 from .rendering import build_app_srcdoc, iframe_bridge_script, parent_bridge_script
 from .registry import Registry
-from .utils import sort_names_with_underscores_last
+from .utils import app_path, sort_names_with_underscores_last
 
 
 def _require_actor(request):
@@ -124,10 +124,6 @@ window.addEventListener("DOMContentLoaded", function() {
 });
 </script>
 """ % textarea_selector
-
-
-def _app_link(app):
-    return f"/-/apps/{app['id']}"
 
 
 async def _visible_database_names(datasette, actor):
@@ -356,7 +352,7 @@ async def apps_index(datasette, request):
         ):
             continue
         app = dict(app)
-        app["href"] = _app_link(app)
+        app["href"] = app_path(app["id"])
         app["pinned"] = bool(app.get("pinned_at"))
         visible_apps.append(app)
     q = request.args.get("q")
@@ -432,7 +428,7 @@ async def create_app(datasette, request):
         stored_queries=stored_queries,
         csp_origins=csp_origins,
     )
-    return Response.redirect(app["path"])
+    return Response.redirect(app_path(app["id"]))
 
 
 async def view_app(datasette, request):
@@ -800,7 +796,7 @@ async def top_homepage_html(datasette, request):
     for app in apps:
         cards.append(
             '<article class="datasette-app-card">'
-            f'<h3><a href="{html.escape(_app_link(app), quote=True)}">{html.escape(app["name"])}</a></h3>'
+            f'<h3><a href="{html.escape(app_path(app["id"]), quote=True)}">{html.escape(app["name"])}</a></h3>'
             f'<p>{html.escape(app["description"])}</p>'
             "</article>"
         )

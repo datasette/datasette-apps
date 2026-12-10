@@ -11,9 +11,6 @@ CREATE TABLE IF NOT EXISTS {table} (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    path TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT '',
-    metadata TEXT NOT NULL DEFAULT '{{}}',
     actor_id TEXT,
     is_private INTEGER NOT NULL DEFAULT 1,
     stored_queries TEXT NOT NULL DEFAULT '[]',
@@ -29,7 +26,7 @@ CREATE TABLE IF NOT EXISTS {table} (
 
 # Columns that older versions of apps had. Existing tables that still have
 # any of them are rebuilt by _rebuild_apps_table().
-OBSOLETE_APP_COLUMNS = {"external"}
+OBSOLETE_APP_COLUMNS = {"external", "path", "source", "metadata"}
 
 SCHEMA = _create_apps_table_sql("apps") + """
 
@@ -51,26 +48,25 @@ CREATE TABLE IF NOT EXISTS app_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_apps_updated ON apps(updated_at DESC, id);
-CREATE INDEX IF NOT EXISTS idx_apps_source ON apps(source);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS apps_fts
-USING fts5(name, description, source, content='apps', content_rowid='rowid');
+USING fts5(name, description, content='apps', content_rowid='rowid');
 
 CREATE TRIGGER IF NOT EXISTS apps_ai AFTER INSERT ON apps BEGIN
-    INSERT INTO apps_fts(rowid, name, description, source)
-    VALUES (new.rowid, new.name, new.description, new.source);
+    INSERT INTO apps_fts(rowid, name, description)
+    VALUES (new.rowid, new.name, new.description);
 END;
 
 CREATE TRIGGER IF NOT EXISTS apps_ad AFTER DELETE ON apps BEGIN
-    INSERT INTO apps_fts(apps_fts, rowid, name, description, source)
-    VALUES ('delete', old.rowid, old.name, old.description, old.source);
+    INSERT INTO apps_fts(apps_fts, rowid, name, description)
+    VALUES ('delete', old.rowid, old.name, old.description);
 END;
 
 CREATE TRIGGER IF NOT EXISTS apps_au AFTER UPDATE ON apps BEGIN
-    INSERT INTO apps_fts(apps_fts, rowid, name, description, source)
-    VALUES ('delete', old.rowid, old.name, old.description, old.source);
-    INSERT INTO apps_fts(rowid, name, description, source)
-    VALUES (new.rowid, new.name, new.description, new.source);
+    INSERT INTO apps_fts(apps_fts, rowid, name, description)
+    VALUES ('delete', old.rowid, old.name, old.description);
+    INSERT INTO apps_fts(rowid, name, description)
+    VALUES (new.rowid, new.name, new.description);
 END;
 
 CREATE TABLE IF NOT EXISTS app_access (

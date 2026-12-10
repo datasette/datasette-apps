@@ -24,7 +24,6 @@ def _row_to_app(row):
     if row is None:
         return None
     app = dict(row)
-    app["metadata"] = _decode_json(app["metadata"], {})
     app["stored_queries"] = _decode_json(app.get("stored_queries"), [])
     return app
 
@@ -151,9 +150,6 @@ APP_COLUMNS = """
     apps.id,
     apps.name,
     apps.description,
-    apps.path,
-    apps.source,
-    apps.metadata,
     apps.actor_id,
     apps.is_private,
     apps.stored_queries,
@@ -263,17 +259,15 @@ class Registry:
             conn.execute(
                 """
                 INSERT INTO apps (
-                    id, name, description, path, source, metadata,
-                    actor_id, is_private, stored_queries, current_version, created_at,
-                    updated_at
+                    id, name, description, actor_id, is_private, stored_queries,
+                    current_version, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, 'datasette-apps', '{}', ?, ?, ?, 1, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """,
                 (
                     app_id,
                     name,
                     description or "",
-                    f"/-/apps/{app_id}",
                     actor_id,
                     is_private,
                     json.dumps(stored_queries),

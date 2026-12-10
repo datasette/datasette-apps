@@ -92,7 +92,7 @@ async def test_stored_app_view_includes_pin_controls():
         html="<!DOCTYPE html><title>Pinned tool</title>",
     )
 
-    view = await datasette.client.get(app["path"], actor={"id": "alice"})
+    view = await datasette.client.get(f"/-/apps/{app['id']}", actor={"id": "alice"})
     assert view.status_code == 200
     assert 'href="/-/apps"' in view.text
     assert ">All apps</a>" in view.text
@@ -104,12 +104,12 @@ async def test_stored_app_view_includes_pin_controls():
     response = await datasette.client.post(
         f'/-/apps/{app["id"]}/pin',
         actor={"id": "alice"},
-        data={"next": app["path"]},
+        data={"next": f"/-/apps/{app['id']}"},
     )
     assert response.status_code == 302
-    assert response.headers["location"] == app["path"]
+    assert response.headers["location"] == f"/-/apps/{app['id']}"
 
-    view = await datasette.client.get(app["path"], actor={"id": "alice"})
+    view = await datasette.client.get(f"/-/apps/{app['id']}", actor={"id": "alice"})
     assert view.status_code == 200
     assert f'action="/-/apps/{app["id"]}/unpin"' in view.text
     assert 'aria-label="Unpin Pinned tool"' in view.text

@@ -11,7 +11,7 @@
   <a href="{{ urls.path('/-/apps') }}">apps</a>
   {% if app %}
     /
-    <a href="{{ urls.path(app.path) }}">{{ app.name }}</a>
+    <a href="{{ urls.path('/-/apps/' ~ app.id) }}">{{ app.name }}</a>
   {% endif %}
 </p>
 {%- endmacro %}

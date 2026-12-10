@@ -50,9 +50,9 @@ async def test_jump_lists_apps_the_actor_can_view():
         "Jumpvisible Owned",
         "Jumpvisible Shared",
     ]
-    assert alice_matches["Jumpvisible Owned"]["url"] == owned["path"]
+    assert alice_matches["Jumpvisible Owned"]["url"] == f"/-/apps/{owned['id']}"
     assert alice_matches["Jumpvisible Owned"]["description"] == "Owned app"
-    assert alice_matches["Jumpvisible Shared"]["url"] == shared["path"]
+    assert alice_matches["Jumpvisible Shared"]["url"] == f"/-/apps/{shared['id']}"
 
     bob_response = await datasette.client.get(
         "/-/jump.json?q=jumpvisible", actor={"id": "bob"}

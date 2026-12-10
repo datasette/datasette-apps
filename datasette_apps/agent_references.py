@@ -5,6 +5,7 @@ from urllib.parse import quote
 from .agent_tools import search_allowed_apps
 from .permissions import AppResource
 from .registry import Registry
+from .utils import app_path
 
 REFERENCE_INSTRUCTIONS = (
     "A tagged app's id is the app_id for the app_view, app_str_replace, "
@@ -24,7 +25,7 @@ async def _app_reference_context(datasette, actor, ref):
         action="view-app", resource=AppResource(ref.id), actor=actor
     ):
         return None
-    lines = [f"URL: {datasette.urls.path(app['path'])}"]
+    lines = [f"URL: {datasette.urls.path(app_path(app['id']))}"]
     can_edit = await datasette.allowed(
         action="edit-app", resource=AppResource(ref.id), actor=actor
     )
@@ -37,7 +38,7 @@ async def _app_reference_context(datasette, actor, ref):
     )
     links = await Registry(datasette).get_links(ref.id)
     if links:
-        base = datasette.urls.path(app["path"])
+        base = datasette.urls.path(app_path(app["id"]))
         lines.append(
             "Views in this app that can be linked to (replace each "
             "{placeholder} with a URL-encoded value; descriptions are "

@@ -20,6 +20,7 @@ from .debug import (
 from .links import link_matches_table, parse_app_links
 from .permissions import AppResource, AppsResource
 from .registry import Registry, _fts_query
+from .utils import app_path
 
 APP_RUNTIME_API_GUIDANCE = (
     " Apps run in a sandboxed iframe. For data access, use "
@@ -188,7 +189,7 @@ class StoredAppHtmlStore:
                 "app_id": ref,
                 "name": app["name"],
                 "description": app["description"],
-                "path": self.datasette.urls.path(app["path"]),
+                "path": self.datasette.urls.path(app_path(ref)),
                 "version": version["version"],
             },
             version=version["version"],
@@ -215,7 +216,7 @@ class StoredAppHtmlStore:
                 "app_id": ref,
                 "name": app["name"],
                 "description": app["description"],
-                "path": self.datasette.urls.path(app["path"]),
+                "path": self.datasette.urls.path(app_path(ref)),
                 "version": version["version"],
             },
             version=version["version"],
@@ -410,7 +411,7 @@ async def _edit_with_link_report(datasette, app_id, edit):
     if app is None or version is None:
         return result
     payload.update(
-        _link_manifest_report(version["html"], datasette.urls.path(app["path"]))
+        _link_manifest_report(version["html"], datasette.urls.path(app_path(app_id)))
     )
     return json.dumps(payload)
 
@@ -506,7 +507,7 @@ async def _app_create(
         )
     except ValueError as e:
         return _error(str(e))
-    view_path = datasette.urls.path(app["path"])
+    view_path = datasette.urls.path(app_path(app["id"]))
     return json.dumps(
         {
             "app_id": app["id"],
@@ -522,7 +523,7 @@ async def _app_create(
             "_html": _render_created_app(
                 app,
                 view_path,
-                datasette.urls.path(f"{app['path']}/edit"),
+                datasette.urls.path(f"{app_path(app['id'])}/edit"),
             ),
         }
     )
@@ -562,7 +563,7 @@ async def search_allowed_apps(datasette, actor, action, query=None, limit=10):
                 WHEN lower(apps.name) LIKE lower(:name_prefix) THEN 1
                 ELSE 2
             END,
-            bm25(apps_fts, 10.0, 1.0, 0.0),
+            bm25(apps_fts, 10.0, 1.0),
         """
         params.update(
             {
@@ -667,7 +668,7 @@ async def advertised_links(datasette, actor, query=None, database=None, table=No
                 {allowed_sql}
             )
             SELECT
-                apps.id, apps.name, apps.description, apps.path,
+                apps.id, apps.name, apps.description,
                 apps.is_private,
                 app_links.template,
                 app_links.description AS link_description,
@@ -698,7 +699,7 @@ async def advertised_links(datasette, actor, query=None, database=None, table=No
         ).lower()
         if not all(word in haystack for word in words):
             continue
-        path = datasette.urls.path(row["path"])
+        path = datasette.urls.path(app_path(row["id"]))
         app = apps.setdefault(
             row["id"],
             {
