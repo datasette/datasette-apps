@@ -149,7 +149,6 @@ def _fts_query(q):
 
 APP_COLUMNS = """
     apps.id,
-    apps.external,
     apps.name,
     apps.description,
     apps.path,
@@ -264,11 +263,11 @@ class Registry:
             conn.execute(
                 """
                 INSERT INTO apps (
-                    id, external, name, description, path, source, metadata,
+                    id, name, description, path, source, metadata,
                     actor_id, is_private, stored_queries, current_version, created_at,
                     updated_at
                 )
-                VALUES (?, 0, ?, ?, ?, 'datasette-apps', '{}', ?, ?, ?, 1, ?, ?)
+                VALUES (?, ?, ?, ?, 'datasette-apps', '{}', ?, ?, ?, 1, ?, ?)
                 """,
                 (
                     app_id,
