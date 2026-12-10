@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from .db import ensure_tables, replace_app_links
 from .ids import monotonic_ulid
 from .csp import normalize_connect_origin
-from .links import normalize_links, parse_app_links
+from .links import parse_app_links
 
 
 def _now():
@@ -147,11 +147,6 @@ def _fts_query(q):
     return " ".join(token + "*" for token in tokens)
 
 
-def _validate_external_id(id):
-    if not id or "/" in id or "?" in id or "#" in id or any(c.isspace() for c in id):
-        raise ValueError("External app IDs must be non-empty safe path segments")
-
-
 APP_COLUMNS = """
     apps.id,
     apps.external,
@@ -241,63 +236,6 @@ class Registry:
     @property
     def db(self):
         return self.datasette.get_internal_database()
-
-    async def add_app(
-        self,
-        id,
-        name,
-        description,
-        path,
-        source=None,
-        metadata=None,
-    ):
-        _validate_external_id(id)
-        await self.ensure_tables()
-        now = _now()
-        links, _ = normalize_links((metadata or {}).get("links") or [])
-        await self.db.execute_write(
-            """
-            INSERT INTO apps (
-                id, external, name, description, path, source, metadata,
-                actor_id, is_private, stored_queries, current_version, created_at,
-                updated_at
-            )
-            VALUES (
-                :id, 1, :name, :description, :path, :source, :metadata,
-                NULL, 0, '[]', NULL, :now, :now
-            )
-            ON CONFLICT(id) DO UPDATE SET
-                external = 1,
-                name = excluded.name,
-                description = excluded.description,
-                path = excluded.path,
-                source = excluded.source,
-                metadata = excluded.metadata,
-                is_private = excluded.is_private,
-                updated_at = excluded.updated_at
-            """,
-            {
-                "id": id,
-                "name": name,
-                "description": description or "",
-                "path": path,
-                "source": source or "",
-                "metadata": json.dumps(metadata or {}, sort_keys=True),
-                "now": now,
-            },
-        )
-        await self.db.execute_write_fn(lambda conn: replace_app_links(conn, id, links))
-
-    async def add_apps(self, apps, source=None):
-        for app in apps:
-            await self.add_app(
-                id=app["id"],
-                name=app["name"],
-                description=app.get("description") or "",
-                path=app["path"],
-                source=app.get("source") or source,
-                metadata=app.get("metadata") or {},
-            )
 
     async def create_stored_app(
         self,
@@ -642,13 +580,6 @@ class Registry:
         )
         return [_row_to_version(row) for row in result.rows]
 
-    async def remove_app(self, id):
-        await self.ensure_tables()
-        await self.db.execute_write(
-            "DELETE FROM app_links WHERE app_id = :id", {"id": id}
-        )
-        await self.db.execute_write("DELETE FROM apps WHERE id = :id", {"id": id})
-
     async def delete_stored_app(self, app_id, actor_id=None):
         await self.ensure_tables()
         now = _now()
@@ -678,21 +609,6 @@ class Registry:
             )
 
         await self.db.execute_write_fn(delete)
-
-    async def remove_apps_for_source(self, source):
-        await self.ensure_tables()
-        await self.db.execute_write(
-            """
-            DELETE FROM app_links WHERE app_id IN (
-                SELECT id FROM apps WHERE external = 1 AND source = :source
-            )
-            """,
-            {"source": source},
-        )
-        await self.db.execute_write(
-            "DELETE FROM apps WHERE external = 1 AND source = :source",
-            {"source": source},
-        )
 
     async def get_links(self, app_id):
         """The fragment URL templates this app advertises."""

@@ -12,12 +12,12 @@ async def test_apps_index_paginates_with_next_cursor():
     )
     registry = Registry(datasette)
     for i in range(21):
-        await registry.add_app(
-            id=f"plugin:{i:02d}",
+        await registry.create_stored_app(
+            actor_id="bob",
             name=f"App {i:02d}",
             description="",
-            path=f"/-/plugin-{i:02d}",
-            source="plugin",
+            html="",
+            is_private=False,
         )
 
     first_page = await datasette.client.get("/-/apps", actor={"id": "alice"})
@@ -39,12 +39,12 @@ async def _datasette_with_apps(count):
     )
     registry = Registry(datasette)
     for i in range(count):
-        await registry.add_app(
-            id=f"plugin:{i:02d}",
+        await registry.create_stored_app(
+            actor_id="bob",
             name=f"App {i:02d}",
             description="",
-            path=f"/-/plugin-{i:02d}",
-            source="plugin",
+            html="",
+            is_private=False,
         )
     return datasette
 

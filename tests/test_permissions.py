@@ -107,38 +107,6 @@ async def test_create_app_allows_explicit_permission_grant():
 
 
 @pytest.mark.asyncio
-async def test_actors_with_view_app_can_view_external_apps():
-    datasette = Datasette(
-        memory=True,
-        config={"permissions": {"view-app": {"id": "*"}}},
-    )
-    await Registry(datasette).add_app(
-        id="plugin:one",
-        name="Plugin One",
-        description="",
-        path="/-/plugin-one",
-        source="plugin",
-    )
-    await datasette.invoke_startup()
-
-    assert not await datasette.allowed(
-        action="create-app",
-        resource=AppsResource(),
-        actor={"id": "alice"},
-    )
-    assert await datasette.allowed(
-        action="view-app",
-        resource=AppResource("plugin:one"),
-        actor={"id": "alice"},
-    )
-    assert not await datasette.allowed(
-        action="view-app",
-        resource=AppResource("plugin:one"),
-        actor=None,
-    )
-
-
-@pytest.mark.asyncio
 async def test_non_private_app_requires_view_app_permission():
     datasette = Datasette(memory=True)
     registry = Registry(datasette)

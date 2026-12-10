@@ -224,25 +224,6 @@ async def test_registry_extracts_links_on_every_html_save():
 
 
 @pytest.mark.asyncio
-async def test_external_apps_advertise_links_through_metadata():
-    datasette = Datasette(memory=True)
-    registry = Registry(datasette)
-    await registry.add_app(
-        id="plugin:map",
-        name="Map",
-        description="",
-        path="/-/map",
-        source="plugin",
-        metadata={"links": [{"template": "#/place/{id}", "description": "A place"}]},
-    )
-    assert await registry.get_links("plugin:map") == [
-        {"template": "#/place/{id}", "description": "A place", "params": {"id": {}}}
-    ]
-    await registry.remove_apps_for_source("plugin")
-    assert await registry.get_links("plugin:map") == []
-
-
-@pytest.mark.asyncio
 async def test_links_are_backfilled_for_apps_saved_before_the_table_existed(tmp_path):
     internal = tmp_path / "internal.db"
     datasette = Datasette(memory=True, internal=str(internal))

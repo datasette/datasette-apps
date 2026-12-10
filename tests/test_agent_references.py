@@ -52,12 +52,12 @@ async def _datasette_with_apps():
         actor_id="alice", name="Deleted sales", description="Gone", html="<h1>D</h1>"
     )
     await registry.delete_stored_app(apps["deleted"]["id"], actor_id="alice")
-    await registry.add_app(
-        id="plugin:external",
-        name="External sales",
-        description="From a plugin",
-        path="/-/external",
-        source="plugin",
+    apps["team"] = await registry.create_stored_app(
+        actor_id="carol",
+        name="Team sales",
+        description="Carol's",
+        html="<h1>E</h1>",
+        is_private=False,
     )
     await datasette.invoke_startup()
     return datasette, apps
@@ -70,7 +70,7 @@ async def test_search_returns_only_apps_actor_can_view(reference_type):
     assert {ref.name for ref in refs} == {
         "Sales dashboard",
         "Shared chart",
-        "External sales",
+        "Team sales",
     }
     assert (
         FakeReference(
@@ -86,7 +86,7 @@ async def test_search_filters_on_query_and_applies_limit(reference_type):
     datasette, _ = await _datasette_with_apps()
     actor = {"id": "alice"}
     refs = await reference_type.search(datasette, actor, "sale", 20)
-    assert [ref.name for ref in refs] == ["Sales dashboard", "External sales"]
+    assert [ref.name for ref in refs] == ["Sales dashboard", "Team sales"]
     assert len(await reference_type.search(datasette, actor, "", 1)) == 1
     assert await reference_type.search(datasette, actor, "!!!", 20) == []
 
@@ -95,17 +95,14 @@ async def test_search_filters_on_query_and_applies_limit(reference_type):
 async def test_context_reports_url_and_edit_access(reference_type):
     datasette, apps = await _datasette_with_apps()
 
-    async def context(key, actor_id, id=None):
-        ref = FakeReference(type="app", id=id or apps[key]["id"], name="x")
+    async def context(key, actor_id):
+        ref = FakeReference(type="app", id=apps[key]["id"], name="x")
         return await reference_type.context(datasette, {"id": actor_id}, ref)
 
     own = await context("own", "alice")
     assert f"URL: /-/apps/{apps['own']['id']}" in own
     assert "The user can edit this app." in own
     assert "not edit it" in await context("shared", "alice")
-    external = await context(None, "alice", id="plugin:external")
-    assert "URL: /-/external" in external
-    assert "cannot be edited" in external
 
 
 @pytest.mark.asyncio

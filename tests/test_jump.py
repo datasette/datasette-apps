@@ -39,13 +39,6 @@ async def test_jump_lists_apps_the_actor_can_view():
         description="Private app",
         html="<h1>Private</h1>",
     )
-    await registry.add_app(
-        id="plugin:external",
-        name="Jumpvisible External",
-        description="External app",
-        path="/-/external-app",
-        source="plugin",
-    )
 
     alice_response = await datasette.client.get(
         "/-/jump.json?q=jumpvisible", actor={"id": "alice"}
@@ -54,16 +47,12 @@ async def test_jump_lists_apps_the_actor_can_view():
     assert alice_response.status_code == 200
     alice_matches = app_matches(alice_response)
     assert sorted(alice_matches) == [
-        "Jumpvisible External",
         "Jumpvisible Owned",
         "Jumpvisible Shared",
     ]
     assert alice_matches["Jumpvisible Owned"]["url"] == owned["path"]
     assert alice_matches["Jumpvisible Owned"]["description"] == "Owned app"
     assert alice_matches["Jumpvisible Shared"]["url"] == shared["path"]
-    assert (
-        alice_matches["Jumpvisible External"]["url"] == "/-/apps/plugin:external/launch"
-    )
 
     bob_response = await datasette.client.get(
         "/-/jump.json?q=jumpvisible", actor={"id": "bob"}
@@ -72,6 +61,5 @@ async def test_jump_lists_apps_the_actor_can_view():
     assert bob_response.status_code == 200
     bob_matches = app_matches(bob_response)
     assert sorted(bob_matches) == [
-        "Jumpvisible External",
         "Jumpvisible Shared",
     ]

@@ -11,29 +11,30 @@ async def test_pin_routes_and_catalog_order():
         config={"permissions": {"view-app": {"id": "*"}}},
     )
     registry = Registry(datasette)
-    await registry.add_app(
-        id="plugin:first",
+    await registry.create_stored_app(
+        actor_id="bob",
         name="First app",
         description="",
-        path="/-/first",
-        source="plugin",
+        html="",
+        is_private=False,
     )
-    await registry.add_app(
-        id="plugin:second",
+    second = await registry.create_stored_app(
+        actor_id="bob",
         name="Second app",
         description="",
-        path="/-/second",
-        source="plugin",
+        html="",
+        is_private=False,
     )
+    second_id = second["id"]
 
     index = await datasette.client.get("/-/apps", actor={"id": "alice"})
     assert index.status_code == 200
-    assert 'action="/-/apps/plugin:second/pin"' in index.text
+    assert f'action="/-/apps/{second_id}/pin"' in index.text
     assert 'class="datasette-app-button datasette-app-pin-button"' in index.text
     assert 'aria-label="Pin Second app"' in index.text
 
     response = await datasette.client.post(
-        "/-/apps/plugin:second/pin",
+        f"/-/apps/{second_id}/pin",
         actor={"id": "alice"},
         data={"next": "/-/apps?q=app"},
     )
@@ -43,12 +44,12 @@ async def test_pin_routes_and_catalog_order():
     index = await datasette.client.get("/-/apps", actor={"id": "alice"})
     assert index.status_code == 200
     assert index.text.index("Second app") < index.text.index("First app")
-    assert 'action="/-/apps/plugin:second/unpin"' in index.text
+    assert f'action="/-/apps/{second_id}/unpin"' in index.text
     assert 'class="datasette-app-button datasette-app-pin-button"' in index.text
     assert 'aria-label="Unpin Second app"' in index.text
 
-    await datasette.client.post("/-/apps/plugin:second/unpin", actor={"id": "alice"})
-    state = await registry.get_user_state("alice", "plugin:second")
+    await datasette.client.post(f"/-/apps/{second_id}/unpin", actor={"id": "alice"})
+    state = await registry.get_user_state("alice", second_id)
     assert state["pinned_at"] is None
 
 
@@ -60,14 +61,14 @@ async def test_homepage_shows_three_recent_pinned_apps():
     )
     registry = Registry(datasette)
     for i in range(4):
-        app_id = f"plugin:{i}"
-        await registry.add_app(
-            id=app_id,
+        app = await registry.create_stored_app(
+            actor_id="bob",
             name=f"App {i}",
             description=f"Description {i}",
-            path=f"/-/plugin-{i}",
-            source="plugin",
+            html="",
+            is_private=False,
         )
+        app_id = app["id"]
         await registry.set_pinned("alice", app_id, True)
         await registry.record_access("alice", app_id)
 
