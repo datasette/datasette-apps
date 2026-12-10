@@ -105,7 +105,6 @@ async def test_registry_create_stored_app_and_save_versions():
         html="<h1>Hello</h1>",
     )
 
-    assert app["external"] == 0
     assert len(app["id"]) == 26
     assert app["id"] == app["id"].lower()
     assert app["path"] == f"/-/apps/{app['id']}"
@@ -749,4 +748,187 @@ async def test_ensure_tables_migrates_old_access_rows_to_is_private():
 
     assert await registry.get_access_mode("private-app") == "private"
     assert await registry.get_access_mode("shared-app") == "not-private"
-    assert await registry.get_access_mode("external-app") == "not-private"
+    assert await registry.get_app("external-app") is None
+
+
+OLD_APPS_SCHEMA_WITH_EXTERNAL = """
+CREATE TABLE apps (
+    id TEXT PRIMARY KEY,
+    external INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    metadata TEXT NOT NULL DEFAULT '{}',
+    actor_id TEXT,
+    is_private INTEGER NOT NULL DEFAULT 1,
+    stored_queries TEXT NOT NULL DEFAULT '[]',
+    current_version INTEGER,
+    deleted_at TEXT,
+    deleted_actor_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (external IN (0, 1)),
+    CHECK (is_private IN (0, 1))
+);
+CREATE INDEX idx_apps_updated ON apps(updated_at DESC, id);
+CREATE INDEX idx_apps_external_updated ON apps(external, updated_at DESC, id);
+CREATE INDEX idx_apps_source ON apps(source);
+CREATE VIRTUAL TABLE apps_fts
+USING fts5(name, description, source, content='apps', content_rowid='rowid');
+CREATE TRIGGER apps_ai AFTER INSERT ON apps BEGIN
+    INSERT INTO apps_fts(rowid, name, description, source)
+    VALUES (new.rowid, new.name, new.description, new.source);
+END;
+CREATE TRIGGER apps_ad AFTER DELETE ON apps BEGIN
+    INSERT INTO apps_fts(apps_fts, rowid, name, description, source)
+    VALUES ('delete', old.rowid, old.name, old.description, old.source);
+END;
+CREATE TRIGGER apps_au AFTER UPDATE ON apps BEGIN
+    INSERT INTO apps_fts(apps_fts, rowid, name, description, source)
+    VALUES ('delete', old.rowid, old.name, old.description, old.source);
+    INSERT INTO apps_fts(rowid, name, description, source)
+    VALUES (new.rowid, new.name, new.description, new.source);
+END;
+CREATE TABLE app_revisions (
+    app_id TEXT NOT NULL REFERENCES apps(id),
+    version INTEGER NOT NULL,
+    actor_id TEXT,
+    name TEXT,
+    description TEXT,
+    html TEXT,
+    is_private INTEGER,
+    sql_databases TEXT,
+    stored_queries TEXT,
+    csp_origins TEXT,
+    changed_fields TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (app_id, version),
+    CHECK (is_private IN (0, 1) OR is_private IS NULL)
+);
+CREATE TABLE app_links (
+    app_id TEXT NOT NULL REFERENCES apps(id),
+    position INTEGER NOT NULL,
+    template TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    params TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (app_id, position)
+);
+CREATE TABLE app_user_state (
+    actor_id TEXT NOT NULL,
+    app_id TEXT NOT NULL REFERENCES apps(id),
+    last_accessed_at TEXT,
+    pinned_at TEXT,
+    access_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (actor_id, app_id)
+);
+"""
+
+
+async def _table_columns(db, table):
+    return [row["name"] for row in (await db.execute(f"PRAGMA table_info({table})"))]
+
+
+async def _app_ids_in(db, table):
+    return sorted(
+        {row["app_id"] for row in await db.execute(f"SELECT app_id FROM {table}")}
+    )
+
+
+@pytest.mark.asyncio
+async def test_ensure_tables_removes_external_apps_and_their_column():
+    datasette = Datasette(memory=True)
+    db = datasette.get_internal_database()
+
+    def setup_old_schema(conn):
+        conn.executescript(OLD_APPS_SCHEMA_WITH_EXTERNAL + """
+            INSERT INTO apps (
+                id, external, name, description, path, source, metadata,
+                actor_id, is_private, current_version, created_at, updated_at
+            )
+            VALUES
+                ('external-app', 1, 'Weather plugin', 'Plugin forecasts',
+                 '/-/weather', 'plugin', '{}', NULL, 0, NULL,
+                 '2026-01-01', '2026-01-01'),
+                ('stored-app', 0, 'Weather dashboard', 'Forecasts and climate',
+                 '/-/apps/stored-app', 'datasette-apps', '{}', 'alice', 0, 1,
+                 '2026-01-02', '2026-01-02');
+            INSERT INTO app_revisions (
+                app_id, version, actor_id, name, description, html, is_private,
+                sql_databases, stored_queries, csp_origins, changed_fields,
+                created_at
+            )
+            VALUES (
+                'stored-app', 1, 'alice', 'Weather dashboard',
+                'Forecasts and climate', '<h1>Weather</h1>', 0, '[]', '[]',
+                '[]', '["name"]', '2026-01-02'
+            );
+            INSERT INTO app_links (app_id, position, template)
+            VALUES ('external-app', 0, '#/place/{id}'),
+                   ('stored-app', 0, '#/city/{id}');
+            INSERT INTO app_user_state (
+                actor_id, app_id, last_accessed_at, pinned_at, access_count
+            )
+            VALUES ('alice', 'external-app', '2026-01-03', '2026-01-03', 2),
+                   ('alice', 'stored-app', '2026-01-03', NULL, 1);
+            """)
+
+    await db.execute_write_fn(setup_old_schema)
+    registry = Registry(datasette)
+    await registry.ensure_tables()
+
+    assert "external" not in await _table_columns(db, "apps")
+    index_names = [
+        row["name"]
+        for row in await db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'apps'"
+        )
+    ]
+    assert "idx_apps_external_updated" not in index_names
+    assert "idx_apps_updated" in index_names
+    assert [row["id"] for row in await db.execute("SELECT id FROM apps")] == [
+        "stored-app"
+    ]
+    for table in ("app_revisions", "app_links", "app_user_state"):
+        assert await _app_ids_in(db, table) == ["stored-app"]
+
+    app = await registry.get_app("stored-app")
+    assert app["name"] == "Weather dashboard"
+    assert app["actor_id"] == "alice"
+    assert app["current_version"] == 1
+    assert (await registry.get_current_version("stored-app"))["html"] == (
+        "<h1>Weather</h1>"
+    )
+    assert await registry.get_links("stored-app") == [
+        {"template": "#/city/{id}", "description": "", "params": {}}
+    ]
+    assert [app["id"] for app in await registry.list_apps(q="weather")] == [
+        "stored-app"
+    ]
+
+    # Triggers keep the rebuilt search index in step with the new table
+    await registry.update_stored_app(
+        "stored-app", "Climate tracker", "", "<h1>Weather</h1>"
+    )
+    assert await registry.list_apps(q="weather") == []
+    assert [app["id"] for app in await registry.list_apps(q="climate")] == [
+        "stored-app"
+    ]
+    new_app = await registry.create_stored_app(
+        actor_id="bob", name="Rainfall", description="", html=""
+    )
+    assert [app["id"] for app in await registry.list_apps(q="rainfall")] == [
+        new_app["id"]
+    ]
+
+    # Running the migration again is harmless
+    await registry.ensure_tables()
+    assert sorted(row["id"] for row in await db.execute("SELECT id FROM apps")) == (
+        sorted(["stored-app", new_app["id"]])
+    )
+    assert [app["id"] for app in await registry.list_apps(q="climate")] == [
+        "stored-app"
+    ]
+    await db.execute_write("INSERT INTO apps_fts(apps_fts) VALUES ('integrity-check')")
+    assert (await db.execute("PRAGMA foreign_key_check")).rows == []
+    assert (await db.execute("PRAGMA integrity_check")).rows[0][0] == "ok"

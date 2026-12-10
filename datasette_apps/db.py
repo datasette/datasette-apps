@@ -2,17 +2,18 @@ from __future__ import annotations
 
 import json
 
-from .links import normalize_links, parse_app_links
+from .links import parse_app_links
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS apps (
+
+def _create_apps_table_sql(table):
+    return f"""
+CREATE TABLE IF NOT EXISTS {table} (
     id TEXT PRIMARY KEY,
-    external INTEGER NOT NULL DEFAULT 0,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     path TEXT NOT NULL,
     source TEXT NOT NULL DEFAULT '',
-    metadata TEXT NOT NULL DEFAULT '{}',
+    metadata TEXT NOT NULL DEFAULT '{{}}',
     actor_id TEXT,
     is_private INTEGER NOT NULL DEFAULT 1,
     stored_queries TEXT NOT NULL DEFAULT '[]',
@@ -21,9 +22,16 @@ CREATE TABLE IF NOT EXISTS apps (
     deleted_actor_id TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    CHECK (external IN (0, 1)),
     CHECK (is_private IN (0, 1))
 );
+"""
+
+
+# Columns that older versions of apps had. Existing tables that still have
+# any of them are rebuilt by _rebuild_apps_table().
+OBSOLETE_APP_COLUMNS = {"external"}
+
+SCHEMA = _create_apps_table_sql("apps") + """
 
 CREATE TABLE IF NOT EXISTS app_revisions (
     app_id TEXT NOT NULL REFERENCES apps(id),
@@ -43,7 +51,6 @@ CREATE TABLE IF NOT EXISTS app_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_apps_updated ON apps(updated_at DESC, id);
-CREATE INDEX IF NOT EXISTS idx_apps_external_updated ON apps(external, updated_at DESC, id);
 CREATE INDEX IF NOT EXISTS idx_apps_source ON apps(source);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS apps_fts
@@ -176,33 +183,66 @@ def replace_app_links(conn, app_id, links):
 
 def _backfill_app_links(conn):
     """Apps saved before link manifests existed: read them from the
-    current HTML (stored apps) or metadata (external apps)."""
-    for app_id, external, metadata in conn.execute(
-        "SELECT id, external, metadata FROM apps WHERE deleted_at IS NULL"
+    current HTML."""
+    for (app_id,) in conn.execute(
+        "SELECT id FROM apps WHERE deleted_at IS NULL"
     ).fetchall():
-        if external:
-            try:
-                links, _ = normalize_links(json.loads(metadata or "{}").get("links"))
-            except (ValueError, AttributeError):
-                links = []
-        else:
-            row = conn.execute(
-                """
-                SELECT html FROM app_revisions
-                WHERE app_id = ? AND html IS NOT NULL
-                ORDER BY version DESC LIMIT 1
-                """,
-                (app_id,),
-            ).fetchone()
-            links, _ = parse_app_links(row[0] if row else "")
+        row = conn.execute(
+            """
+            SELECT html FROM app_revisions
+            WHERE app_id = ? AND html IS NOT NULL
+            ORDER BY version DESC LIMIT 1
+            """,
+            (app_id,),
+        ).fetchone()
+        links, _ = parse_app_links(row[0] if row else "")
         if links:
             replace_app_links(conn, app_id, links)
+
+
+def _rebuild_apps_table(conn):
+    """Copy apps into a fresh table without the obsolete columns.
+
+    SQLite can't DROP COLUMN a column used by a CHECK constraint or an
+    index, so this follows the create-copy-drop-rename recipe. Apps that
+    were registered by other plugins (external = 1) are deleted first,
+    along with every row in a table that references them.
+
+    The apps_fts index and its triggers are dropped here; the caller must
+    recreate them from SCHEMA and then rebuild the index.
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(apps)")}
+    for trigger in ("apps_ai", "apps_ad", "apps_au"):
+        conn.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+    conn.execute("DROP TABLE IF EXISTS apps_fts")
+    if "external" in columns:
+        child_columns = conn.execute("""
+            SELECT m.name, fk."from"
+            FROM sqlite_master AS m, pragma_foreign_key_list(m.name) AS fk
+            WHERE m.type = 'table' AND fk."table" = 'apps'
+            """).fetchall()
+        for table, column in child_columns:
+            conn.execute(f"""
+                DELETE FROM [{table}]
+                WHERE [{column}] IN (SELECT id FROM apps WHERE external = 1)
+                """)
+        conn.execute("DELETE FROM apps WHERE external = 1")
+    conn.execute(_create_apps_table_sql("apps_new"))
+    kept = ", ".join(
+        row[1]
+        for row in conn.execute("PRAGMA table_info(apps_new)")
+        if row[1] in columns
+    )
+    conn.execute(f"INSERT INTO apps_new ({kept}) SELECT {kept} FROM apps")
+    conn.execute("DROP TABLE apps")
+    conn.execute("ALTER TABLE apps_new RENAME TO apps")
 
 
 async def ensure_tables(datasette):
     internal_db = datasette.get_internal_database()
 
     def create_schema(conn):
+        rebuilt_apps_table = False
         existing_tables = {
             row[0]
             for row in conn.execute(
@@ -215,7 +255,6 @@ async def ensure_tables(datasette):
                 conn.execute(
                     "ALTER TABLE apps ADD COLUMN is_private INTEGER NOT NULL DEFAULT 1"
                 )
-                conn.execute("UPDATE apps SET is_private = 0 WHERE external = 1")
                 if "app_access" in existing_tables:
                     conn.execute("""
                         UPDATE apps
@@ -236,6 +275,9 @@ async def ensure_tables(datasette):
                 conn.execute("ALTER TABLE apps ADD COLUMN deleted_at TEXT")
             if "deleted_actor_id" not in app_columns:
                 conn.execute("ALTER TABLE apps ADD COLUMN deleted_actor_id TEXT")
+            if app_columns & OBSOLETE_APP_COLUMNS:
+                _rebuild_apps_table(conn)
+                rebuilt_apps_table = True
         if "apps" in existing_tables:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS app_sql_databases (
@@ -341,8 +383,7 @@ async def ensure_tables(datasette):
                     '["name", "description", "html", "is_private", "sql_databases", "stored_queries", "csp_origins"]',
                     apps.updated_at
                 FROM apps
-                WHERE apps.external = 0
-                  AND NOT EXISTS (
+                WHERE NOT EXISTS (
                       SELECT 1
                       FROM app_revisions
                       WHERE app_revisions.app_id = apps.id
@@ -366,7 +407,7 @@ async def ensure_tables(datasette):
                         AND app_versions.html != ''
                   )
                 """)
-            conn.execute("UPDATE apps SET current_version = 1 WHERE external = 0")
+            conn.execute("UPDATE apps SET current_version = 1")
         if "apps" in existing_tables:
             conn.execute("""
             INSERT INTO app_revisions (
@@ -411,8 +452,7 @@ async def ensure_tables(datasette):
                 '["name", "description", "html", "is_private", "sql_databases", "stored_queries", "csp_origins"]',
                 apps.updated_at
             FROM apps
-            WHERE apps.external = 0
-              AND NOT EXISTS (
+            WHERE NOT EXISTS (
                   SELECT 1
                   FROM app_revisions
                   WHERE app_revisions.app_id = apps.id
@@ -421,8 +461,7 @@ async def ensure_tables(datasette):
             conn.execute("""
             UPDATE apps
             SET current_version = 1
-            WHERE external = 0
-              AND current_version IS NOT NULL
+            WHERE current_version IS NOT NULL
               AND NOT EXISTS (
                   SELECT 1
                   FROM app_revisions
@@ -432,6 +471,8 @@ async def ensure_tables(datasette):
             """)
         conn.execute("DROP TABLE IF EXISTS app_versions")
         conn.executescript(SCHEMA)
+        if rebuilt_apps_table:
+            conn.execute("INSERT INTO apps_fts(apps_fts) VALUES ('rebuild')")
         if "apps" in existing_tables and "app_links" not in existing_tables:
             _backfill_app_links(conn)
 
