@@ -1073,6 +1073,7 @@ def get_app_edit_tools(AgentTool, datasette=None):
                 "required": ["name", "html"],
             },
             fn=_app_create,
+            required_permission="create-app",
         ),
         AgentTool(
             name="app_view",

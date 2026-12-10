@@ -302,6 +302,32 @@ async def test_app_create_agent_tool_requires_create_permission():
 
 
 @pytest.mark.asyncio
+async def test_app_create_agent_tool_only_offered_to_actors_with_create_permission():
+    from datasette_agent.tools import filter_tools_for_actor, get_agent_tools
+
+    datasette = Datasette(
+        memory=True,
+        config={"permissions": {"create-app": {"id": "alice"}}},
+    )
+    await datasette.invoke_startup()
+    tools = await get_agent_tools(datasette)
+
+    alice_tools = {
+        tool.name
+        for tool in await filter_tools_for_actor(datasette, {"id": "alice"}, tools)
+    }
+    assert "app_create" in alice_tools
+    assert "app_list" in alice_tools
+
+    for actor in ({"id": "bob"}, None):
+        names = {
+            tool.name for tool in await filter_tools_for_actor(datasette, actor, tools)
+        }
+        assert "app_create" not in names
+        assert "app_list" in names
+
+
+@pytest.mark.asyncio
 async def test_app_str_replace_agent_tool_edits_app_html_revision():
     datasette = Datasette(memory=True)
     registry = Registry(datasette)
