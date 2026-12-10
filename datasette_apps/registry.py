@@ -4,7 +4,8 @@ import json
 import re
 from datetime import datetime, timezone
 
-from .db import ensure_tables, replace_app_links
+from .db import replace_app_links
+from .migrations import apply_migrations
 from .ids import monotonic_ulid
 from .csp import normalize_connect_origin
 from .links import parse_app_links
@@ -226,7 +227,7 @@ class Registry:
         self.datasette = datasette
 
     async def ensure_tables(self):
-        await ensure_tables(self.datasette)
+        await apply_migrations(self.datasette)
 
     @property
     def db(self):
