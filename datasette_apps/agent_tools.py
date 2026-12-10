@@ -176,7 +176,7 @@ class StoredAppHtmlStore:
 
     async def read(self, ref):
         app = await self.registry.get_app(ref)
-        if app is None or app["external"]:
+        if app is None:
             raise NotFound(ref)
         version = await self.registry.get_current_version(ref)
         if version is None:
@@ -528,9 +528,7 @@ async def _app_create(
     )
 
 
-async def search_allowed_apps(
-    datasette, actor, action, query=None, limit=10, stored_only=True
-):
+async def search_allowed_apps(datasette, actor, action, query=None, limit=10):
     """Apps the actor can perform action on, best matches first.
 
     Filters on permissions in SQL so that limit applies to allowed apps. A
@@ -552,7 +550,6 @@ async def search_allowed_apps(
     join_search = ""
     search_filter = ""
     search_order = ""
-    stored_filter = "AND apps.external = 0" if stored_only else ""
     if query:
         fts_query = _fts_query(query)
         if not fts_query:
@@ -603,7 +600,6 @@ async def search_allowed_apps(
               ON app_user_state.app_id = apps.id
              AND app_user_state.actor_id = :current_actor_id
             WHERE apps.deleted_at IS NULL
-              {stored_filter}
               {search_filter}
             ORDER BY
                 {search_order}
@@ -615,7 +611,6 @@ async def search_allowed_apps(
             """.format(
                 allowed_sql=allowed_sql,
                 join_search=join_search,
-                stored_filter=stored_filter,
                 search_filter=search_filter,
                 search_order=search_order,
             ),
@@ -673,7 +668,7 @@ async def advertised_links(datasette, actor, query=None, database=None, table=No
             )
             SELECT
                 apps.id, apps.name, apps.description, apps.path,
-                apps.external, apps.is_private,
+                apps.is_private,
                 app_links.template,
                 app_links.description AS link_description,
                 app_links.params
@@ -712,7 +707,6 @@ async def advertised_links(datasette, actor, query=None, database=None, table=No
                 "description": row["description"],
                 "path": path,
                 "is_private": bool(row["is_private"]),
-                "external": bool(row["external"]),
                 "links": [],
             },
         )
@@ -761,7 +755,7 @@ async def _app_update_stored_queries(datasette, actor, context, app_id, queries,
         return _error("Permission denied: edit-app", app_id=app_id)
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"] or app.get("deleted_at"):
+    if app is None or app.get("deleted_at"):
         return _error("App not found", app_id=app_id)
     current = await registry.get_stored_queries(app_id)
     if add:

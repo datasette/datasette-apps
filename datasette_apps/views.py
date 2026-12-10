@@ -440,7 +440,7 @@ async def view_app(datasette, request):
     app_id = request.url_vars["id"]
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise NotFound("App not found")
     await _ensure_app_permission(datasette, actor, "view-app", app_id)
     version = await registry.get_current_version(app_id)
@@ -483,7 +483,7 @@ async def edit_app(datasette, request):
     app_id = request.url_vars["id"]
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise NotFound("App not found")
     await _ensure_app_permission(datasette, actor, "edit-app", app_id)
     if request.method == "GET":
@@ -566,7 +566,7 @@ async def delete_app(datasette, request):
     app_id = request.url_vars["id"]
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise NotFound("App not found")
     await _ensure_app_permission(datasette, actor, "delete-app", app_id)
     if request.method == "GET":
@@ -593,7 +593,7 @@ async def app_revision(datasette, request):
     revision_number = int(request.url_vars["version"])
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise NotFound("App not found")
     await _ensure_app_permission(datasette, actor, "edit-app", app_id)
     version = await registry.get_version(app_id, revision_number)
@@ -629,7 +629,7 @@ async def app_json(datasette, request):
     app_id = request.url_vars["id"]
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise NotFound("App not found")
     await _ensure_app_permission(datasette, actor, "view-app", app_id)
     version = await registry.get_current_version(app_id)
@@ -704,7 +704,7 @@ async def app_query(datasette, request):
     app_id = request.url_vars["id"]
     registry = Registry(datasette)
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise NotFound("App not found")
     await _ensure_app_permission(datasette, actor, "view-app", app_id)
     return await _run_query_body(datasette, request, app, actor)

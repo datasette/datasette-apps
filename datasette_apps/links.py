@@ -16,8 +16,7 @@ Keeping the manifest in the HTML means it is versioned in the same
 revision as the router it describes and is edited with the same tools.
 It is extracted into the app_links table whenever the HTML is saved, so
 other apps - and datasette-agent - can discover it without parsing
-every app's source. External apps supply the same list as
-metadata["links"] when they are registered.
+every app's source.
 
 Everything in a manifest is untrusted text written by whoever authored
 the app, so it is length-capped here and presented to models as data.

@@ -106,7 +106,7 @@ async def create_debug_job(
     registry = Registry(datasette)
     await registry.ensure_tables()
     app = await registry.get_app(app_id)
-    if app is None or app["external"]:
+    if app is None:
         raise ValueError("App not found")
     version = await registry.get_current_version(app_id)
     if version is None:

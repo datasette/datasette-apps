@@ -360,7 +360,7 @@ class Registry:
         def save(conn):
             row = conn.execute(
                 """
-                SELECT current_version, external, name, description, is_private,
+                SELECT current_version, name, description, is_private,
                        stored_queries, deleted_at
                 FROM apps
                 WHERE id = ?
@@ -369,8 +369,6 @@ class Registry:
             ).fetchone()
             if row is None or row["deleted_at"] is not None:
                 raise KeyError(app_id)
-            if row["external"]:
-                raise ValueError("External apps cannot be edited by datasette-apps")
             current_html_row = conn.execute(
                 """
                 SELECT html
@@ -501,7 +499,7 @@ class Registry:
         def save(conn):
             row = conn.execute(
                 """
-                SELECT current_version, external, deleted_at
+                SELECT current_version, deleted_at
                 FROM apps
                 WHERE id = ?
                 """,
@@ -509,8 +507,6 @@ class Registry:
             ).fetchone()
             if row is None or row["deleted_at"] is not None:
                 raise KeyError(app_id)
-            if row["external"]:
-                raise ValueError("External apps cannot be edited by datasette-apps")
             current_html_row = conn.execute(
                 """
                 SELECT html
@@ -555,8 +551,7 @@ class Registry:
             SELECT resolved.*
             FROM resolved
             JOIN apps ON apps.id = resolved.app_id
-            WHERE apps.external = 0
-              AND resolved.version = :version
+            WHERE resolved.version = :version
               {deleted_filter}
             """,
             {"app_id": app_id, "version": version},
@@ -565,15 +560,14 @@ class Registry:
 
     async def list_versions(self, app_id, include_deleted=False):
         await self.ensure_tables()
-        deleted_filter = "" if include_deleted else "AND apps.deleted_at IS NULL"
+        deleted_filter = "" if include_deleted else "WHERE apps.deleted_at IS NULL"
         result = await self.db.execute(
             f"""
             WITH {APP_REVISION_RESOLVED_CTE}
             SELECT resolved.*
             FROM resolved
             JOIN apps ON apps.id = resolved.app_id
-            WHERE apps.external = 0
-              {deleted_filter}
+            {deleted_filter}
             ORDER BY resolved.version DESC
             """,
             {"app_id": app_id},
@@ -587,7 +581,7 @@ class Registry:
         def delete(conn):
             row = conn.execute(
                 """
-                SELECT external, deleted_at
+                SELECT deleted_at
                 FROM apps
                 WHERE id = ?
                 """,
@@ -595,8 +589,6 @@ class Registry:
             ).fetchone()
             if row is None or row["deleted_at"] is not None:
                 raise KeyError(app_id)
-            if row["external"]:
-                raise ValueError("External apps cannot be deleted by datasette-apps")
             conn.execute(
                 """
                 UPDATE apps

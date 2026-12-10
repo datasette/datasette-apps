@@ -108,7 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_app_csp_origins_app
     ON app_csp_origins(app_id, directive);
 
 -- Fragment URLs each app advertises, extracted from the link manifest in
--- its HTML (or from metadata["links"] for external apps) on every save.
+-- its HTML on every save.
 CREATE TABLE IF NOT EXISTS app_links (
     app_id TEXT NOT NULL REFERENCES apps(id),
     position INTEGER NOT NULL,
